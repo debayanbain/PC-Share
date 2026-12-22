@@ -1,11 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { BackHandler, ScrollView, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useShareIntent } from 'expo-share-intent';
+import { Icon } from './Icon';
+import { Banner, Button, SaveAs, Status, useKeyboardHeight } from './kit';
 import { cleanName, defaultTextName } from './names';
 import { saveText } from './storage';
 import { sendFiles } from './sendFiles';
-import { ripple, styles } from './ui';
 import { UsbBadge } from './UsbBadge';
+import { colors, styles } from './ui';
 
 type ShareIntentValue = ReturnType<typeof useShareIntent>['shareIntent'];
 
@@ -15,9 +18,9 @@ type Props = {
 };
 
 /**
- * Shown when the user picks "PC-Share" in the Share menu.
- *  - Files: copied straight into Download/PC-Share, then a Done button.
- *  - Text:  shows the text and a file name; tap Save.
+ * Shown when the user picks "PC-Share" in another app's Share menu.
+ *  - Files: copied straight into Download/PC-Share, then Done.
+ *  - Text:  shows the text, "Save as" and a file name; Save to PC.
  */
 export default function ShareScreen({ shareIntent, onDone }: Props) {
   const files = shareIntent.files ?? [];
@@ -29,9 +32,11 @@ export default function ShareScreen({ shareIntent, onDone }: Props) {
     const title = shareIntent.meta?.title;
     return title ? cleanName(title, defaultTextName(), true) : defaultTextName();
   });
-  const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
   const [finished, setFinished] = useState(false);
+  const working = useRef(false); // no double save on a fast double tap
+  const keyboard = useKeyboardHeight();
 
   // Files: copy them as soon as this screen opens.
   useEffect(() => {
@@ -57,77 +62,104 @@ export default function ShareScreen({ shareIntent, onDone }: Props) {
   }
 
   async function save() {
-    if (!text.trim()) {
-      setStatus({ ok: false, message: 'Nothing to save' });
-      return;
-    }
+    if (!text.trim() || working.current) return;
+    working.current = true;
     const fileName = cleanName(name, defaultTextName(), true);
     setBusy(true);
     try {
       const saved = await saveText(fileName, text);
-      setStatus({ ok: true, message: `Saved: ${saved}` });
+      setStatus({ ok: true, message: `Saved ${saved}. On the PC, open Download › PC-Share.` });
       setFinished(true);
     } catch (e: any) {
       setStatus({ ok: false, message: `Could not save: ${e?.message ?? 'unknown error'}` });
     } finally {
+      working.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>Send to PC</Text>
-        <UsbBadge />
-      </View>
-
-      {isFiles ? (
-        <>
-          <Text style={styles.hint}>
-            {busy ? `Copying ${files.length} file(s) to PC-Share…` : 'Files go to Download › PC-Share'}
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: 40 + keyboard }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={[styles.row, { minHeight: 56 }]}>
+          <Text style={[styles.h1, styles.flex]} accessibilityRole="header">
+            Share to PC
           </Text>
-          {status && <Text style={status.ok ? styles.status : styles.statusError}>{status.message}</Text>}
-          {finished && (
-            <Pressable android_ripple={ripple.onPrimary} style={styles.button} onPress={close}>
-              <Text style={styles.buttonText}>Done</Text>
-            </Pressable>
-          )}
-        </>
-      ) : (
-        <>
-          <Text style={styles.label}>Text</Text>
-          <TextInput
-            style={styles.textArea}
-            multiline
-            autoCorrect={false}
-            autoCapitalize="none"
-            value={text}
-            onChangeText={setText}
-          />
+          <UsbBadge />
+        </View>
 
-          <Text style={styles.label}>File name — use .txt to copy it, or .sh / .bat to run it</Text>
-          <TextInput
-            style={styles.input}
-            autoCorrect={false}
-            autoCapitalize="none"
-            value={name}
-            onChangeText={setName}
-          />
-
-          {status && <Text style={status.ok ? styles.status : styles.statusError}>{status.message}</Text>}
-
-          <View style={styles.row}>
-            <Pressable android_ripple={ripple.onSoft} style={[styles.buttonSecondary, styles.flex]} onPress={close}>
-              <Text style={styles.buttonSecondaryText}>{finished ? 'Done' : 'Cancel'}</Text>
-            </Pressable>
-            {!finished && (
-              <Pressable android_ripple={ripple.onPrimary} style={[styles.button, styles.flex, busy && { opacity: 0.6 }]} onPress={save} disabled={busy}>
-                <Text style={styles.buttonText}>{busy ? 'Saving…' : 'Save'}</Text>
-              </Pressable>
+        {isFiles ? (
+          <>
+            <View style={[styles.card, styles.center, { gap: 8, paddingVertical: 32 }]}>
+              <View
+                style={[
+                  styles.bigIcon,
+                  { backgroundColor: finished && status?.ok ? colors.okSoft : colors.primarySoft },
+                ]}
+              >
+                <Icon
+                  name={finished ? (status?.ok ? 'check' : 'error') : 'upload_file'}
+                  size={36}
+                  color={finished ? (status?.ok ? colors.ok : colors.error) : colors.primary}
+                />
+              </View>
+              <Text style={styles.h2}>
+                {busy
+                  ? `Copying ${files.length} file${files.length === 1 ? '' : 's'}…`
+                  : finished && status?.ok
+                    ? 'Done'
+                    : ''}
+              </Text>
+              <Text style={[styles.sub, styles.textCenter]}>Into Download › PC-Share on this phone.</Text>
+            </View>
+            <Banner status={status} />
+            {finished && <Button label="Done" onPress={close} />}
+          </>
+        ) : (
+          <>
+            <TextInput
+              style={styles.textArea}
+              multiline
+              autoCorrect={false}
+              autoCapitalize="none"
+              value={text}
+              onChangeText={setText}
+              editable={!finished}
+              accessibilityLabel="Shared text"
+            />
+            <Text style={styles.label}>Save as</Text>
+            <SaveAs name={name} onChange={setName} />
+            <TextInput
+              style={styles.input}
+              autoCorrect={false}
+              autoCapitalize="none"
+              value={name}
+              onChangeText={setName}
+              editable={!finished}
+              accessibilityLabel="File name"
+            />
+            <Banner status={status} />
+            {finished ? (
+              <Button label="Done" onPress={close} />
+            ) : (
+              <View style={styles.row}>
+                <Button label="Cancel" kind="tonal" flex onPress={close} />
+                <Button
+                  label={busy ? 'Saving…' : 'Save to PC'}
+                  icon="send"
+                  flex
+                  onPress={save}
+                  busy={busy}
+                  disabled={!text.trim()}
+                />
+              </View>
             )}
-          </View>
-        </>
-      )}
-    </ScrollView>
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
   );
 }

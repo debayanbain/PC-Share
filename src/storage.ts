@@ -33,7 +33,11 @@ export async function saveText(name: string, text: string): Promise<string> {
  *    so a malicious sender cannot make us publish our own private files.
  *    The native side checks the same rules again.
  */
-export async function copyFile(path: string, fileName: string | null | undefined, mimeType?: string | null): Promise<string> {
+export async function copyFile(
+  path: string,
+  fileName: string | null | undefined,
+  mimeType?: string | null,
+): Promise<string> {
   const name = cleanName(fileName ?? '', `shared-${Date.now()}`, false);
   const source = checkedSource(path);
   // expo-share-intent leaves its copy in our cache; the native side removes it afterwards.

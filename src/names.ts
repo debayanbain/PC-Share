@@ -29,8 +29,16 @@ export function cleanName(raw: string, fallback: string, isText: boolean): strin
   return name;
 }
 
+/** "cmd-1.txt" + "sh" -> "cmd-1.sh"; a name without an extension just gets one. */
+export function withExtension(name: string, ext: string): string {
+  const trimmed = name.trim();
+  const dot = trimmed.lastIndexOf('.');
+  const base = dot > 0 ? trimmed.slice(0, dot) : trimmed;
+  return `${base || 'cmd'}.${ext}`;
+}
+
 /** Lower-case extension without the dot; '' when there is none (".bashrc" has none). */
-function extensionOf(name: string): string {
+export function extensionOf(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
 }

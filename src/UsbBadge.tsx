@@ -6,8 +6,11 @@ import { styles } from './ui';
 
 const NOT_CONNECTED: UsbState = { connected: false, fileTransfer: false };
 
-/** True while the phone is plugged into a computer with File transfer (MTP) on. Updates live. */
-export function useUsbFileTransfer(): boolean {
+/**
+ * Live USB state: `connected` = plugged into a computer, `fileTransfer` = and File transfer (MTP)
+ * is on, so the PC can see the phone's files.
+ */
+export function useUsbState(): UsbState {
   const initial = useMemo<UsbState>(() => {
     try {
       return PcShareSaver.getUsbState();
@@ -16,7 +19,12 @@ export function useUsbFileTransfer(): boolean {
     }
   }, []);
   const state = useEvent(PcShareSaver, 'onUsbStateChange', initial);
-  return state?.fileTransfer === true;
+  return state ?? NOT_CONNECTED;
+}
+
+/** True while the phone is plugged into a computer with File transfer (MTP) on. Updates live. */
+export function useUsbFileTransfer(): boolean {
+  return useUsbState().fileTransfer === true;
 }
 
 /** Green "Active" pill, shown only while the PC can see the phone's files over USB. */

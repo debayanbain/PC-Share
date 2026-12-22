@@ -27,8 +27,9 @@ export async function sendFiles(files: IncomingFile[]): Promise<SendResult> {
 
   const total = files.length;
   const failed = total - saved;
-  if (saved === 0) return { ok: false, message: total === 1 ? 'Could not copy the file' : 'Could not copy the files' };
+  if (saved === 0)
+    return { ok: false, message: total === 1 ? 'Could not copy the file.' : 'Could not copy the files.' };
   if (failed > 0) return { ok: false, message: `Saved ${saved} of ${total} files. ${failed} could not be copied.` };
-  if (saved === 1) return { ok: true, message: `Saved: ${lastName}` };
-  return { ok: true, message: `Saved ${saved} files to PC-Share` };
+  if (saved === 1) return { ok: true, message: `Saved ${lastName}.` };
+  return { ok: true, message: `Saved ${saved} files.` };
 }

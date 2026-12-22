@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, BackHandler, FlatList, Modal, Pressable, RefreshControl, Text, View } from 'react-native';
-import { SHOWN_PATH, SavedFile, deleteAllSavedFiles, listSavedFiles, openSavedFile } from './storage';
+import { AppState, FlatList, Modal, Pressable, RefreshControl, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { Icon, IconName } from './Icon';
+import { Banner, Button, Status } from './kit';
+import { extensionOf } from './names';
+import { SavedFile, deleteAllSavedFiles, listSavedFiles, openSavedFile } from './storage';
 import { colors, ripple, styles } from './ui';
-import { UsbBadge } from './UsbBadge';
-
-type Status = { ok: boolean; message: string };
-type Props = { onBack: () => void };
 
 /**
  * Everything PC-Share saved in Download/PC-Share: tap a file to open it, pull down to refresh,
- * "Delete all…" asks for confirmation and then permanently empties the folder.
+ * "Delete all" asks first and then permanently empties the folder.
  */
-export default function FilesScreen({ onBack }: Props) {
+export default function FilesScreen() {
+  const router = useRouter();
   const [files, setFiles] = useState<SavedFile[] | null>(null); // null until the first load ends
   const [refreshing, setRefreshing] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
@@ -24,7 +26,7 @@ export default function FilesScreen({ onBack }: Props) {
         setFiles((prev) => prev ?? []);
         setStatus({ ok: false, message: `Could not read the folder: ${e?.message ?? 'unknown error'}` });
       }),
-    []
+    [],
   );
 
   useEffect(() => {
@@ -38,15 +40,6 @@ export default function FilesScreen({ onBack }: Props) {
     });
     return () => sub.remove();
   }, [load]);
-
-  // The Android back button returns to the main screen. (While the dialog is open, the dialog gets it.)
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onBack();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onBack]);
 
   async function refresh() {
     setRefreshing(true);
@@ -63,7 +56,7 @@ export default function FilesScreen({ onBack }: Props) {
         load();
       }
     },
-    [load]
+    [load],
   );
 
   async function deleteAll() {
@@ -73,7 +66,10 @@ export default function FilesScreen({ onBack }: Props) {
       setStatus(
         failed === 0
           ? { ok: true, message: `Deleted ${plural(deleted, 'file')}.` }
-          : { ok: false, message: `Deleted ${plural(deleted, 'file')}. ${plural(failed, 'file')} could not be deleted.` }
+          : {
+              ok: false,
+              message: `Deleted ${plural(deleted, 'file')}. ${plural(failed, 'file')} could not be deleted.`,
+            },
       );
     } catch (e: any) {
       setStatus({ ok: false, message: `Could not delete: ${e?.message ?? 'unknown error'}` });
@@ -86,63 +82,45 @@ export default function FilesScreen({ onBack }: Props) {
 
   const count = files?.length ?? 0;
   const totalSize = files?.reduce((sum, f) => sum + f.size, 0) ?? 0;
-  const canDelete = count > 0 && !deleting;
 
   return (
-    <View style={styles.screen}>
-      <View style={styles.filesHeader}>
-        <Pressable
-          onPress={onBack}
-          android_ripple={ripple.onSoft}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-        >
-          <Text style={styles.backButtonText}>← Back</Text>
-        </Pressable>
-
-        <View style={styles.headerRow}>
-          <Text style={styles.title} accessibilityRole="header">
-            Saved files
-          </Text>
-          <UsbBadge />
-        </View>
-
-        <View style={styles.headerRow}>
-          <Text style={[styles.hint, styles.flex]}>
-            {files === null ? 'Loading…' : `${plural(count, 'file')} · ${formatSize(totalSize)}\nin ${SHOWN_PATH}`}
-          </Text>
-          <Pressable
+    <SafeAreaView style={styles.screen} edges={['bottom', 'left', 'right']}>
+      {count > 0 && (
+        <View style={styles.summary}>
+          <View style={styles.flex}>
+            <Text style={styles.h2}>{plural(count, 'file')}</Text>
+            <Text style={styles.sub}>{formatSize(totalSize)} in Download › PC-Share</Text>
+          </View>
+          <Button
+            label="Delete all"
+            icon="delete"
+            kind="dangerTonal"
+            small
             onPress={() => setConfirming(true)}
-            disabled={!canDelete}
-            android_ripple={ripple.onDanger}
-            style={[styles.buttonDangerSoft, !canDelete && styles.buttonDisabled]}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !canDelete }}
-            accessibilityHint="Asks before deleting every saved file"
-          >
-            <Text style={styles.buttonDangerSoftText}>Delete all…</Text>
-          </Pressable>
+            disabled={deleting}
+            hint="Asks before deleting every saved file"
+          />
         </View>
-
-        {status && <Text style={status.ok ? styles.status : styles.statusError}>{status.message}</Text>}
-      </View>
+      )}
+      {status && (
+        <View style={{ paddingHorizontal: 20, paddingBottom: 12 }}>
+          <Banner status={status} />
+        </View>
+      )}
 
       <FlatList
         data={files ?? []}
         keyExtractor={(f) => f.id}
         renderItem={({ item }) => <FileRow file={item} onOpen={open} />}
-        ItemSeparatorComponent={ListGap}
-        contentContainerStyle={styles.filesList}
+        contentContainerStyle={styles.list}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[colors.primary]} />}
-        ListEmptyComponent={files === null ? undefined : <EmptyList />}
+        ListEmptyComponent={files === null ? undefined : <EmptyList onShare={() => router.replace('/send')} />}
         ListFooterComponent={
-          <Text style={styles.footnote}>
-            Tap a file to open it. Pull down to refresh.
-            {'\n\n'}
-            This list shows the files PC-Share saved. Files copied into the folder from the PC are not listed
-            and are not deleted.
-          </Text>
+          count > 0 ? (
+            <Text style={styles.listNote}>
+              Tap a file to open it. Pull down to refresh.{'\n'}Files the PC copied into the folder aren’t listed.
+            </Text>
+          ) : undefined
         }
       />
 
@@ -157,40 +135,41 @@ export default function FilesScreen({ onBack }: Props) {
       >
         <View style={styles.scrim}>
           <View style={styles.dialog} accessibilityViewIsModal>
-            <Text style={styles.dialogTitle} accessibilityRole="header">
-              Delete all saved files?
+            <View style={[styles.iconCircle, { backgroundColor: colors.errorSoft }]}>
+              <Icon name="delete" size={24} color={colors.error} />
+            </View>
+            <Text style={styles.h2} accessibilityRole="header">
+              {count === 1 ? 'Delete 1 file?' : `Delete all ${count} files?`}
             </Text>
-            <Text style={styles.dialogBody}>
-              {plural(count, 'file')} ({formatSize(totalSize)}) will be deleted from {SHOWN_PATH} on this phone, and
-              the PC will not see them anymore.{'\n\n'}This cannot be undone.
+            <Text style={styles.body}>
+              {count === 1 ? 'It' : 'They'} will be removed from this phone ({formatSize(totalSize)}) and the PC will no
+              longer see {count === 1 ? 'it' : 'them'}. You can’t undo this.
             </Text>
-            <View style={styles.row}>
-              <Pressable
-                onPress={() => setConfirming(false)}
-                disabled={deleting}
-                android_ripple={ripple.onSoft}
-                style={[styles.buttonSecondary, styles.flex, deleting && styles.buttonDisabled]}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: deleting }}
-              >
-                <Text style={styles.buttonSecondaryText}>Cancel</Text>
-              </Pressable>
-              <Pressable
+            <View style={[styles.row, { marginTop: 8 }]}>
+              <Button label="Cancel" kind="tonal" flex onPress={() => setConfirming(false)} disabled={deleting} />
+              <Button
+                label={deleting ? 'Deleting…' : 'Delete'}
+                kind="danger"
+                flex
                 onPress={deleteAll}
-                disabled={deleting}
-                android_ripple={ripple.onPrimary}
-                style={[styles.buttonDanger, styles.flex, deleting && styles.buttonDisabled]}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: deleting, busy: deleting }}
-              >
-                <Text style={styles.buttonText}>{deleting ? 'Deleting…' : 'Delete all'}</Text>
-              </Pressable>
+                busy={deleting}
+              />
             </View>
           </View>
         </View>
       </Modal>
-    </View>
+    </SafeAreaView>
   );
+}
+
+const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'bmp']);
+const SCRIPT = new Set(['sh', 'bat', 'cmd', 'ps1']);
+
+function iconFor(name: string): IconName {
+  const ext = extensionOf(name);
+  if (IMAGE.has(ext)) return 'image';
+  if (SCRIPT.has(ext)) return 'terminal';
+  return 'description';
 }
 
 const FileRow = React.memo(function FileRow({ file, onOpen }: { file: SavedFile; onOpen: (f: SavedFile) => void }) {
@@ -198,14 +177,14 @@ const FileRow = React.memo(function FileRow({ file, onOpen }: { file: SavedFile;
   return (
     <Pressable
       onPress={() => onOpen(file)}
-      android_ripple={ripple.onSoft}
+      android_ripple={ripple.onSurface}
       style={styles.fileRow}
       accessibilityRole="button"
       accessibilityLabel={`${file.name}, ${meta}`}
       accessibilityHint="Opens the file"
     >
-      <View style={styles.fileTag}>
-        <Text style={styles.fileTagText}>{extensionOf(file.name)}</Text>
+      <View style={[styles.iconCircle, { backgroundColor: colors.primarySoft }]}>
+        <Icon name={iconFor(file.name)} size={22} color={colors.primary} />
       </View>
       <View style={styles.flex}>
         <Text style={styles.fileName} numberOfLines={2}>
@@ -217,15 +196,17 @@ const FileRow = React.memo(function FileRow({ file, onOpen }: { file: SavedFile;
   );
 });
 
-function ListGap() {
-  return <View style={styles.listGap} />;
-}
-
-function EmptyList() {
+function EmptyList({ onShare }: { onShare: () => void }) {
   return (
-    <View style={styles.emptyBox}>
-      <Text style={styles.emptyTitle}>No saved files</Text>
-      <Text style={[styles.hint, styles.center]}>Text and files you save with PC-Share show up here.</Text>
+    <View style={styles.empty}>
+      <View style={[styles.bigIcon, { backgroundColor: colors.track }]}>
+        <Icon name="folder_open" size={36} color={colors.muted} />
+      </View>
+      <Text style={styles.h2}>No files yet</Text>
+      <Text style={[styles.sub, styles.textCenter]}>What you share to the PC shows up here.</Text>
+      <View style={{ marginTop: 16, alignSelf: 'stretch' }}>
+        <Button label="Share to PC" icon="send" onPress={onShare} />
+      </View>
     </View>
   );
 }
@@ -260,11 +241,4 @@ function formatWhen(ms: number): string {
   const sameYear = d.getFullYear() === now.getFullYear();
   const date = d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
   return `${date}, ${time}`;
-}
-
-/** "start-server.sh" -> "SH"; no extension -> "FILE". */
-function extensionOf(name: string): string {
-  const dot = name.lastIndexOf('.');
-  const ext = dot > 0 ? name.slice(dot + 1) : '';
-  return ext && ext.length <= 4 ? ext.toUpperCase() : 'FILE';
 }
