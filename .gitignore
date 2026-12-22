@@ -39,3 +39,26 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Build output of the local native module (modules/pc-share-saver)
+modules/*/android/build/
+modules/*/android/.gradle/
+modules/*/android/.cxx/
+
+# Android signing keys, Google Play / EAS credentials: never commit
+*.keystore
+credentials.json
+credentials/
+*service-account*.json
+
+# Built app files (upload the .aab to Play, don't commit it)
+*.apk
+*.aab
+
+# Env files (the app has none today; keep secrets out if added later)
+.env
+.env.*
+!.env.example
+
+# Claude Code: personal local settings
+.claude/settings.local.json
